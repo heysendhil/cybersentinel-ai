@@ -1,0 +1,6 @@
+# Development and test dependencies (includes runtime).
+-r requirements.txt
+pytest>=9.1,<10    # Test runner
+httpx>=0.28,<0.29  # HTTP client required by FastAPI's TestClient
+pytest-cov>=7.0,<8 # Coverage reporting and the --cov-fail-under gate
+ruff>=0.16,<0.17   # Lint (ruff check) and formatting (ruff format), used in CI

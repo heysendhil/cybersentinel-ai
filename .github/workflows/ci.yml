@@ -1,0 +1,128 @@
+# CyberSentinel AI — CI (P1-T12, CI Validation; postgres added to the docker job's scope at P2-T01).
+#
+# Three independent jobs so a failure in one does not hide results from the others. None of them
+# needs a secret, a production credential, or an external service: every step here is also runnable
+# locally (see README.md and frontend/README.md), using only synthetic/default configuration values.
+# Deployment automation is explicitly out of scope for this phase (plan.md Phase 16).
+#
+# The docker job's health wait and endpoint checks didn't need any change for postgres: the wait
+# script already waits for every service docker-compose.yml defines, and /ready already reflects
+# database connectivity (see backend/app/services/readiness.py) — "status":"ready" is only possible
+# once postgres is actually reachable.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Lets this be triggered manually from the Actions tab without needing a push.
+  workflow_dispatch:
+
+# A newer push on the same branch/PR cancels the previous run instead of queueing behind it.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend (lint, format, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff check)
+        run: ruff check .
+
+      - name: Formatting (ruff format)
+        run: ruff format --check .
+
+      # mypy/pyright are not configured yet for this codebase (see README.md); not run here.
+
+      - name: Tests (pytest, with coverage)
+        run: pytest --cov=app --cov-report=term-missing
+
+  frontend:
+    name: Frontend (lint, types, build, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (eslint)
+        run: npm run lint
+
+      - name: Type check (tsc)
+        run: npm run typecheck
+
+      - name: Unit tests (node --test)
+        run: npm run test:coverage
+
+      - name: Build (next build)
+        run: npm run build
+
+      - name: Rendered-output check
+        # Reuses the build above rather than npm run test:render's own `npm run build`.
+        run: node scripts/check-rendered-output.mjs
+
+  docker:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start services
+        run: docker compose up -d
+
+      - name: Wait for both services to report healthy
+        run: scripts/wait-for-compose-health.sh 30 3
+
+      - name: Verify backend endpoints
+        run: |
+          curl -sf http://localhost:8000/health | tee /dev/stderr | grep -q '"status":"ok"'
+          curl -sf http://localhost:8000/ready | tee /dev/stderr | grep -q '"status":"ready"'
+
+      - name: Verify frontend responds
+        run: curl -sf -o /dev/null -w "%{http_code}\n" http://localhost:3000/ | grep -q 200
+
+      - name: Print container logs (always, for diagnosis)
+        if: always()
+        run: docker compose logs
+
+      - name: Tear down
+        if: always()
+        run: docker compose down

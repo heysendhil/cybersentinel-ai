@@ -1,0 +1,12 @@
+# Keep the build context small and never send host secrets/artifacts into the image.
+node_modules/
+.next/
+out/
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+Dockerfile
+.dockerignore

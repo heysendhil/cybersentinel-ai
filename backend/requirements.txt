@@ -1,0 +1,10 @@
+# Runtime dependencies — Phase 1 + P2-T01/P2-T02 (database foundation).
+# LangGraph, LangChain, vector stores and ML are added in their planned later phases.
+fastapi>=0.141,<0.142      # API framework (typed validation, OpenAPI)
+uvicorn>=0.53,<0.54        # ASGI server
+pydantic>=2.13,<3          # Data validation
+pydantic-settings>=2.15,<3 # Typed environment-based configuration
+psycopg[binary]>=3.2,<4    # PostgreSQL driver (psycopg3); [binary] avoids needing a C compiler in the image
+# Pinned to the 2.0.x line, not the newer 2.1: 2.0 is the long-stable "SQLAlchemy 2.x style" the rest
+# of the ecosystem (incl. Alembic, a later task) targets; 2.1 is too new yet to be the safe default.
+sqlalchemy>=2.0,<2.1        # ORM/engine

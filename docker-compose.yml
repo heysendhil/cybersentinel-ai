@@ -1,0 +1,116 @@
+# CyberSentinel AI — local development environment (P1-T11 Docker Foundation; postgres added P2-T01).
+#
+# Scope: backend + frontend + PostgreSQL. No other service: nothing else is used by any approved
+# code yet.
+#
+# These are development images/services (hot reload, dev-only tooling, a disposable local database).
+# A hardened production Compose file is separate, later work (plan.md Phase 16, P16-T01) and should
+# not reuse this one as-is.
+#
+# No secrets are required to run this: every variable below has a safe, non-sensitive default (the
+# database password defaults to the same CHANGE_ME placeholder backend/app/core/config.py already
+# rejects outright in production — safe to use here precisely because it can never be mistaken for a
+# real credential). Override any of them by creating a `.env` file next to this one (see
+# .env.example) — Compose loads it automatically; nothing here requires it to exist.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Same variable names and defaults the backend reads (backend/app/core/config.py), so the two
+      # agree on how to reach each other with nothing extra to configure.
+      POSTGRES_DB: ${DB_NAME:-cybersentinel}
+      POSTGRES_USER: ${DB_USER:-cybersentinel}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_ME}
+    ports:
+      # Published so a developer can run the backend natively (outside Docker) or connect a local
+      # psql/GUI client. Not appropriate for a production deployment, which this is not.
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # Named (not bind-mounted) volume: Docker-managed storage, outside the repo working tree, so it
+      # never needs a .gitignore entry and never risks colliding with a host directory.
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-cybersentinel} -d ${DB_NAME:-cybersentinel}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    # Unlike the dev servers below (which a developer restarts manually while iterating), this is the
+    # one stateful service — worth recovering automatically (e.g. after a host reboot) without a
+    # developer needing to remember to bring it back up.
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # "text" rather than the app's own default ("json") purely for readability in
+      # `docker compose logs`; the application's actual default is unchanged.
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      # The browser (not the frontend container) calls this endpoint directly, from the host's
+      # published port — see frontend's NEXT_PUBLIC_API_BASE_URL below. They must point at each other.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      # "postgres" (the service name above), not "localhost": inside this Compose network that's the
+      # only address that reaches the database container. Settings' own default ("localhost") is
+      # correct for a backend run natively outside Docker against the published port above instead.
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-cybersentinel}
+      DB_USER: ${DB_USER:-cybersentinel}
+      DB_PASSWORD: ${DB_PASSWORD:-CHANGE_ME}
+    # Deliberately no `depends_on: postgres`: the backend must be able to start, and report
+    # /ready's "database" check as failed, even when postgres isn't up yet or is still starting —
+    # that distinction (app running vs. database available) is the point of the readiness check
+    # (see app/services/readiness.py). A hard startup dependency would make that state unreachable.
+    volumes:
+      # Only the live-editable source is mounted. requirements*.txt are deliberately NOT mounted:
+      # changing dependencies must go through an image rebuild (`docker compose build backend`),
+      # not silently appear to apply without actually being installed.
+      - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    environment:
+      # Must be a URL the browser (on the host) can reach — NOT the internal "http://backend:8000",
+      # which only resolves inside this Compose network. See the comment on ALLOWED_ORIGINS above.
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - ./frontend:/app
+      # Anonymous volumes: keep the image's own Linux-built node_modules and .next out of reach of
+      # the bind mount above, which would otherwise overlay the host's (macOS/Windows-built, or
+      # simply absent) copies and break native binaries such as @next/swc-*.
+      - /app/node_modules
+      - /app/.next
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  # Persists across `docker compose down` / container recreation; removed only by an explicit
+  # `docker compose down -v` (see root README.md's "Database (PostgreSQL)" section).
+  postgres_data:

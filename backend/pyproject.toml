@@ -1,0 +1,39 @@
+# Project metadata and tool configuration for the backend.
+# Dependencies live in requirements.txt (runtime) and requirements-dev.txt (dev/test).
+
+[project]
+name = "cybersentinel-ai-backend"
+version = "0.0.0"
+description = "CyberSentinel AI backend"
+requires-python = ">=3.11,<3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# B008 (function call in a default argument) is a deliberate, idiomatic FastAPI pattern
+# (`Depends(...)`), not a bug — FastAPI relies on inspecting that exact default value.
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+# Makes `import app` work when pytest is run from backend/.
+pythonpath = ["."]
+# backend tests plus the repository-level structural tests.
+testpaths = ["tests", "../tests"]
+addopts = "-ra"
+
+# Coverage is opt-in (`pytest --cov=app --cov-report=term-missing`) rather than forced into addopts,
+# so a quick `pytest tests/test_config.py` while iterating isn't slowed down or gated. The settings
+# below apply automatically whenever --cov is used. fail_under is a regression floor, not a target:
+# the suite measured 100% (lines and branches) when this was added; 90% leaves room for later phases
+# to add code ahead of its tests without breaking CI, while still catching an untested chunk of logic.
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 90
+exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\.$"]
