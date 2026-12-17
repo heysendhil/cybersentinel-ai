@@ -1,0 +1,6 @@
+# Reviewed false positives (security audit, 2026-12-17).
+# Fake JWT-shaped values in a test that proves secrets never reach log output; not real credentials.
+1a1072c1cb0fb54212c5e62bf8df7f5fcb95595b:backend/tests/test_logging.py:jwt:27
+backend/tests/test_logging.py:jwt:27
+1a1072c1cb0fb54212c5e62bf8df7f5fcb95595b:backend/tests/test_logging.py:jwt:232
+backend/tests/test_logging.py:jwt:232
